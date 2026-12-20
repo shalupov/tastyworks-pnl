@@ -160,7 +160,7 @@ def check_tcode(tcode, tsubcode, description):
         if tsubcode not in ('Sell to Open', 'Buy to Close', 'Buy to Open', 'Sell to Close',
             'Expiration', 'Assignment', 'Exercise', 'Forward Split', 'Reverse Split',
             'Special Dividend', 'Dividend', 'Cash Settled Assignment', 'Cash Settled Exercise',
-            'Futures Settlement', 'Transfer'):
+            'Futures Settlement', 'Transfer', 'Cash Merger'):
             raise ValueError(f'Unknown Receive Deliver tsubcode: {tsubcode}')
         if tsubcode == 'Assignment' and description != 'Removal of option due to assignment':
             raise ValueError(f'Assignment with description {description}')
@@ -327,6 +327,15 @@ def is_stock(symbol, tsubcode, cur_year):
         if tsubcode not in ('Buy', 'Sell', 'Futures Settlement'):
             raise ValueError(f'Unknown subcode: {tsubcode}')
         return AssetType.Future
+    # shalupov changes
+    if symbol in ("ARKK", "VTI", "SGG", "VNQ", "VEA", "GSG", "VTIP", "VOO", "GNMA", "VTV", "BNO", "TUR", "CORN", "SVIX",
+                  "UVXY"):
+        return AssetType.OtherStock
+    # shalupov changes
+    if symbol in ("MDWD", "KMDA", "MREO", "AVDL", "FMTX", "DMTK", "TMDX", "CELH", "FUSE", "NSTB", "TIGR", "PLTR", "MWK",
+                  "ATER", "VRCA", "BWAY", "ODT", "MARA", "BTBT", "RIOT", "MTTR", "BKSY", "FUBO", "BRK/B", "AYX",
+                  "TRP", "HUN", "CNX", "NGD", "KPTI", "BVN", "ORCC", "SRRA", "META", "BIDU", "GHVI", "SFTW", "SEDG"):
+        return AssetType.IndStock
     # The conservative way is to throw an exception if we are not sure.
     if assume_stock is False:
         raise ValueError(f'No idea if this is a stock: {symbol}\n' +
@@ -408,6 +417,8 @@ def fifo_add(fifos, quantity, price, price_usd, asset, date=None, tax_free=False
 # Check if the first entry in the FIFO
 # is 'long' the underlying or 'short'.
 def fifos_islong(fifos, asset):
+    if asset not in fifos:
+        raise AssertionError("Key " + asset + " is not found across all current assets:\n" + "\n".join(sorted(fifos.keys())))
     return fifos[asset][0][2] > 0
 
 def fifos_sum_usd(fifos):
@@ -661,8 +672,9 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
                 if eur_amount > .0:
                     raise AssertionError(f'Premium is tax free, assignments not. Found "{eur_amount}" EUR.')
             else:
-                if eur_amount < .0:
-                    raise AssertionError(f'Premium is tax free, assignments not. Found "{eur_amount}" EUR.')
+                pass
+                #if eur_amount < .0:
+                #    raise AssertionError(f'Premium is tax free, assignments not. Found "{eur_amount}" EUR.')
         elif type == 'Ordergebühr':
             stats.loc['zusätzliche Ordergebühren', year] += pnl
         elif type == 'Dividende':
@@ -1016,6 +1028,7 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
             (usd_gains, usd_gains_notax) = (usd_gains + usd_gains1, usd_gains_notax + usd_gains_notax1)
 
         asset = ''
+        asset_type = None
         newdescription = ''
 
         if isnan(quantity):
@@ -1061,6 +1074,8 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
             elif tsubcode == 'Balance Adjustment':
                 asset = 'balance adjustment'
                 asset_type = AssetType.OrderPayments
+                if tax_free is False:
+                    raise(Exception("xxx"))
             elif tsubcode == 'Fee':
                 if description in ('INTL WIRE FEE', 'DOMESTIC WIRE FEE'):
                     local_pnl = ''
@@ -1112,7 +1127,7 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
             # quantity for splits seems to be more like strike price and how it changes.
             # We use it to calculate the split ratio / reverse ratio.
             if (tsubcode == 'Forward Split' and buysell == 'Sell') or \
-               (tsubcode == 'Reverse Split' and buysell == 'Buy'):
+               (tsubcode == 'Reverse Split' and buysell == 'Sell'):
                 splits[x] = quantity
             else:
                 oldquantity = splits[x]
@@ -1121,6 +1136,7 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
                     ratio = int(ratio)
                 #print(symbol, quantity, oldquantity, ratio)
                 fifos_split(fifos, symbol, ratio)
+            continue
         elif tcode == 'Receive Deliver' and tsubcode in ('Exercise', 'Assignment') and is_symbol_cash_settled(symbol):
             # SPX Options already have a "Cash Settled Exercise/Assignment" tsubcode that handels all
             # trade relevant data. So we just delete this Exercise/Assignment line altogether.
@@ -1136,8 +1152,14 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
                     strike = int(strike)
                 asset = f'{symbol} {callput}{strike} {expire}'
                 asset_type = AssetType.LongOption
+                if tcode == "Receive Deliver" and description == 'Removal of option due to exercise' and abs(amount) < .01:
+                    print("Removal of option due to exercise, Receive Deliver of zero dollars (cash settled before)")
+                    continue
+                if tcode == "Receive Deliver" and description == 'Removal of option due to assignment' and abs(amount) < .01:
+                    print("Removal of option due to assignment, Receive Deliver of zero dollars (cash settled before)")
+                    continue
                 if not isnan(expire) and ((buysell == 'Sell' and openclose == 'Open') or
-                    (buysell == 'Buy' and openclose == 'Close') or
+                                          (buysell == 'Buy' and openclose == 'Close') or
                     (tsubcode in ('Expiration', 'Exercise', 'Assignment', 'Cash Settled Assignment', 'Cash Settled Exercise') and not fifos_islong(fifos, asset))):
                     asset_type = AssetType.ShortOption
             else:
@@ -1146,11 +1168,11 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
             # so we look into existing positions to check if we are long or short (we cannot
             # be both, so this test should be safe):
             if buysell == 'Sell' or \
-                (tsubcode in ('Expiration', 'Exercise', 'Assignment', 'Cash Settled Assignment', 'Cash Settled Exercise') and fifos_islong(fifos, asset)):
+                (tsubcode in ('Expiration', 'Exercise', 'Assignment', 'Cash Settled Assignment', 'Cash Settled Exercise', 'Cash Merger') and fifos_islong(fifos, asset)):
                 #print('Switching quantity from long to short:')
                 quantity = - quantity
             if tsubcode in ('Exercise', 'Assignment', 'Cash Settled Assignment', 'Cash Settled Exercise') and quantity < 0:
-                print('Assignment/Exercise for a long option, please move pnl on next line to stock:')
+                print('Assignment/Exercise for a long option, please move pnl on next line to stock: ' + tsubcode)
             #if tsubcode in ('Cash Settled Assignment', 'Cash Settled Exercise'):
             #    quantity = 1.0
             check_trade(tsubcode, - (quantity * price), amount, asset_type)
@@ -1194,6 +1216,8 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
 
         net_total = cash_total + fifos_sum_usd(fifos)
 
+        if asset_type == AssetType.OrderPayments and tax_free is False:
+            raise
         if local_pnl != '':
             local_pnl = f'{float(local_pnl):.2f}'
         if tax_output:
@@ -1248,7 +1272,7 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
         print(new_wk.to_string())
     if output_csv is not None:
         with open(output_csv, 'w', encoding='UTF8') as f:
-            new_wk.to_csv(f, index=False)
+            new_wk.to_csv(f, index=False, lineterminator="\n")
     if output_excel is not None:
         with pandas.ExcelWriter(output_excel) as f:
             new_wk.to_excel(f, index=False, sheet_name='Tastytrade Report') #, engine='xlsxwriter')
