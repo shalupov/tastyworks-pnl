@@ -387,7 +387,7 @@ def fifo_add(fifos, quantity, price, price_usd, asset, date=None, tax_free=False
         if abs(fifo[0][2]) >= abs(quantity):
             p = quantity * (price - fifo[0][0])
             if date is None or \
-                (fifo[0][3] > prevyear and quantity < 0 and
+                (fifo[0][3] >= prevyear and quantity < 0 and
                 not fifo[0][4] and not tax_free):
                 pnl -= p
             else:
@@ -403,7 +403,7 @@ def fifo_add(fifos, quantity, price, price_usd, asset, date=None, tax_free=False
         # remaining entries into the FIFO).
         p = fifo[0][2] * (price - fifo[0][0])
         if date is None or \
-            (fifo[0][3] > prevyear and quantity < 0 and
+            (fifo[0][3] >= prevyear and quantity < 0 and
             not fifo[0][4] and not tax_free):
             pnl += p
         else:
@@ -532,7 +532,7 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
         'Brokergebühren', 'Alle Gebühren in USD', 'Alle Gebühren in Euro',
         'Währungsgewinne USD', 'Währungsgewinne USD (steuerfrei)',
         'Währungsgewinne USD Gesamt',
-        'Krypto-Gewinne', 'Krypto-Verluste',
+        'Krypto-Gewinne', 'Krypto-Verluste', 'Krypto-GuV steuerfrei',
         'Anlage SO', 'Anlage SO Steuerbetrag', 'Anlage SO Verlustvortrag',
         'Investmentfondsgewinne', 'Investmentfondsverluste',
         'Dividenden Aktienfond', 'Dividenden Mischfond', 'Dividenden Immobilienfond',
@@ -571,10 +571,10 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
     for i in orig_wk.index:
         if tax_output:
             (date, type, pnl, eur_amount, usd_amount, fees, _, _, _, callput,
-                tax_free, usd_gains, usd_gains_notax, _, cash_total, net_total) = orig_wk.iloc[i]
+                tax_free, usd_gains, usd_gains_notax, _, cash_total, net_total, _) = orig_wk.iloc[i]
         else:
             (date, type, pnl, eur_amount, usd_amount, fees, _, _, _, _, callput,
-                tax_free, usd_gains, usd_gains_notax, _, _, cash_total, net_total) = orig_wk.iloc[i]
+                tax_free, usd_gains, usd_gains_notax, _, _, cash_total, net_total, _) = orig_wk.iloc[i]
         year = int(date[:4])
         # Cash und Net Total am Ende vom Jahr feststellen. Letzte Info ist Jahresende:
         stats.loc['Cash Balance USD', year] = float(cash_total)
@@ -586,10 +586,10 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
     for i in new_wk.index:
         if tax_output:
             (date, type, pnl, eur_amount, usd_amount, fees, _, _, _, callput,
-                tax_free, usd_gains, usd_gains_notax, _, cash_total, net_total) = new_wk.iloc[i]
+                tax_free, usd_gains, usd_gains_notax, _, cash_total, net_total, crypto_exempt) = new_wk.iloc[i]
         else:
             (date, type, pnl, eur_amount, usd_amount, fees, _, _, _, _, callput,
-                tax_free, usd_gains, usd_gains_notax, _, _, cash_total, net_total) = new_wk.iloc[i]
+                tax_free, usd_gains, usd_gains_notax, _, _, cash_total, net_total, crypto_exempt) = new_wk.iloc[i]
         year = int(date[:4])
         # steuerfreie Zahlungen:
         if type in ('Brokergebühr', 'Ordergebühr', 'Zinsen', 'Dividende', 'Dividende Aktienfond',
@@ -628,6 +628,7 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
             else:
                 stats.loc['Investmentfondsgewinne', year] += pnl
         elif type == 'Krypto':
+            stats.loc['Krypto-GuV steuerfrei', year] += float(crypto_exempt)
             if pnl < .0:
                 stats.loc['Krypto-Verluste', year] += pnl
             else:
@@ -856,10 +857,9 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
 
 def prepend_yearly_stats(df: pandas.DataFrame, tax_output, stats, min_year, max_year) -> pandas.DataFrame:
     out = []
-    end = [''] * 6
+    end = [''] * (len(df.columns) - 12)
     years = list(range(min_year, max_year + 1))
     if tax_output:
-        end = []
         years = [int(tax_output)]
     for year in years:
         out.append(['', '', '', '', '', '', '', '', '', '', '', ''] + end)
@@ -1030,6 +1030,7 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
         asset = ''
         asset_type = None
         newdescription = ''
+        crypto_exempt = ''
 
         if isnan(quantity):
             quantity = 1
@@ -1178,7 +1179,11 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
             check_trade(tsubcode, - (quantity * price), amount, asset_type)
             price_usd = abs((amount - fees) / quantity)
             price = usd2eur(price_usd, date, conv_usd)
-            (local_pnl, _) = fifo_add(fifos, quantity, price, price_usd, asset)
+            if asset_type == AssetType.Crypto:
+                local_pnl, exempt = fifo_add(fifos, quantity, price, price_usd, asset, date)
+                crypto_exempt = f'{exempt:.2f}'
+            else:
+                local_pnl, _ = fifo_add(fifos, quantity, price, price_usd, asset)
             if asset_type == AssetType.IndStock:
                 pass
             elif asset_type == AssetType.Future:
@@ -1226,31 +1231,31 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
                         f'{eur_amount:.2f}', f'{amount - fees:.2f}', f'{fees:.2f}', f'{conv_usd:.4f}',
                         quantity, asset, callput,
                         tax_free, f'{usd_gains:.2f}', f'{usd_gains_notax:.2f}', f'{usd_gains + usd_gains_notax:.2f}',
-                        f'{cash_total:.2f}', f'{net_total:.2f}'])
+                        f'{cash_total:.2f}', f'{net_total:.2f}', crypto_exempt])
         else:
             new_wk.append([datetime, transaction_type(asset_type), local_pnl,
                 f'{eur_amount:.2f}', f'{amount:.2f}', f'{fees:.2f}', f'{conv_usd:.4f}',
                 quantity, asset, symbol, callput,
                 tax_free, f'{usd_gains:.2f}', f'{usd_gains_notax:.2f}', f'{usd_gains + usd_gains_notax:.2f}',
-                newdescription, f'{cash_total:.2f}', f'{net_total:.2f}'])
+                newdescription, f'{cash_total:.2f}', f'{net_total:.2f}', crypto_exempt])
 
     #wk.drop('Account Reference', axis=1, inplace=True)
     if tax_output:
         orig_wk = pandas.DataFrame(new_wk, columns=('Datum', 'Transaktions-Typ', 'GuV',
             'Euro-Preis', 'USD-Preis', 'USD-Gebühren', 'EurUSD', 'Anzahl', 'Asset', 'callput',
             'Steuerneutral', 'USD-Gewinne', 'USD-Gewinne steuerneutral', 'USD-Gewinne Gesamt',
-            'USD Cash Total', 'Net-Total'))
+            'USD Cash Total', 'Net-Total', 'Krypto-GuV steuerfrei'))
         new_wk = sorted(new_wk, key=lambda x: transaction_order[x[1]])
         new_wk = pandas.DataFrame(new_wk, columns=('Datum', 'Transaktions-Typ', 'GuV',
             'Euro-Preis', 'USD-Preis', 'USD-Gebühren', 'EurUSD', 'Anzahl', 'Asset', 'callput',
             'Steuerneutral', 'USD-Gewinne', 'USD-Gewinne steuerneutral', 'USD-Gewinne Gesamt',
-            'USD Cash Total', 'Net-Total'))
+            'USD Cash Total', 'Net-Total', 'Krypto-GuV steuerfrei'))
     else:
         new_wk = pandas.DataFrame(new_wk, columns=('Datum/Zeit', 'Transaktions-Typ', 'GuV',
             'Euro-Preis', 'USD-Preis', 'USD-Gebühren', 'EurUSD', 'Anzahl', 'Asset',
             'Basiswert', 'callput',
             'Steuerneutral', 'USD-Gewinne', 'USD-Gewinne steuerneutral', 'USD-Gewinne Gesamt',
-            'Beschreibung', 'USD Cash Total', 'Net-Total'))
+            'Beschreibung', 'USD Cash Total', 'Net-Total', 'Krypto-GuV steuerfrei'))
         orig_wk = new_wk
     stats = get_summary(new_wk, orig_wk, tax_output, min_year, max_year)
     if tax_output:
