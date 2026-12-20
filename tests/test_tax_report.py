@@ -87,10 +87,14 @@ class TaxReportTests(unittest.TestCase):
                                round(198.86 / 1.0465, 2) + round(98.86 / 1.0557, 2) +
                                round(148.86 / 1.0788, 2), places=2)
         self.assertEqual(stats['Stillhalter-Verluste'], round(-50.14 / 1.0694, 2))
-        # Bought back put and expired call close their FIFO lots; the assigned put is
-        # removed with a zero-amount row, which the calculator skips, so its lot stays open.
-        self.assertEqual(stats['Stillhalter-Gewinne Puts (FIFO)'],
-                         round(198.86 / 1.0465 - 50.14 / 1.0694, 2))
+        # The assigned put is closed at zero: its whole premium is FIFO Stillhalter gain,
+        # while the delivered shares keep the strike as cost (BMF 14.05.2025, Rz. 33).
+        self.assertAlmostEqual(stats['Stillhalter-Gewinne Puts (FIFO)'],
+                               round(198.86 / 1.0465 - 50.14 / 1.0694, 2) +
+                               round(148.86 / 1.0788, 2), places=2)
+        self.assertEqual(stats['Stillhalter-Verluste (FIFO)'], 0)
+        # Nothing stays open, so the account value is the cash balance.
+        self.assertEqual(stats['Net Liquidating Value'], stats['Cash Balance USD'])
         self.assertEqual(stats['Stillhalter-Gewinne Calls (FIFO)'], round(98.86 / 1.0557, 2))
         self.assertEqual(stats['Long-Optionen-Gewinne'],
                          round(399.86 / 1.1360 - 301.14 / 1.1325, 2))

@@ -1174,8 +1174,12 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
                     print("Removal of option due to exercise, Receive Deliver of zero dollars (cash settled before)")
                     continue
                 if tcode == "Receive Deliver" and description == 'Removal of option due to assignment' and abs(amount) < .01:
-                    print("Removal of option due to assignment, Receive Deliver of zero dollars (cash settled before)")
-                    continue
+                    # With physical delivery the short option is still open: close it at zero
+                    # like an expiration. The premium stays Stillhalter income and is not part
+                    # of the delivered underlying (BMF 14.05.2025, Rz. 26 and 33).
+                    if asset not in fifos:
+                        print("Removal of option due to assignment, Receive Deliver of zero dollars (cash settled before)")
+                        continue
                 if not isnan(expire) and ((buysell == 'Sell' and openclose == 'Open') or
                                           (buysell == 'Buy' and openclose == 'Close') or
                     (tsubcode in ('Expiration', 'Exercise', 'Assignment', 'Cash Settled Assignment', 'Cash Settled Exercise') and not fifos_islong(fifos, asset))):
