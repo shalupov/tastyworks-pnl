@@ -1,0 +1,6 @@
+Date,Type,Sub Type,Action,Symbol,Instrument Type,Description,Value,Quantity,Average Price,Commissions,Fees,Multiplier,Root Symbol,Underlying Symbol,Expiration Date,Strike Price,Call or Put,Order #,Total,Currency
+2025-01-06T15:00:00+0000,Money Movement,Credit Interest,,,,INTEREST ON CREDIT BALANCE,2.00,0,,--,0.00,,,,,,,,2.00,USD
+2025-01-06T14:00:00+0000,Money Movement,Withdrawal,,,,Wire Funds Sent,-100.00,0,,--,0.00,,,,,,,,-100.00,USD
+2025-01-03T14:00:00+0000,Money Movement,Deposit,,,,Wire Funds Received,210.00,0,,--,0.00,,,,,,,,210.00,USD
+2025-01-02T15:00:00+0000,Money Movement,Debit Interest,,,,FROM 12/16 THRU 12/31 @11 %,-10.00,0,,--,0.00,,,,,,,,-10.00,USD
+2025-01-02T14:00:00+0000,Money Movement,Withdrawal,,,,Wire Funds Sent,-100.00,0,,--,0.00,,,,,,,,-100.00,USD
