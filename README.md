@@ -191,6 +191,14 @@ If you provide the option __--tax-output=2023__, your output file will be
 optimized for tax output for a special year. Only transactions for that year are output.
 The datetime will only contain the day, but no time information. Fewer other data is output.
 
+The German private-investor report assumes non-interest-bearing USD cash by default.
+It includes qualifying USD gains in Anlage SO before the annual exemption threshold.
+Use `--usd-interest-bearing` if positive USD balances earn interest. This sends FX
+on those balances to KAP line 19 regardless of holding period. In both modes,
+margin interest and FX on debt repayments remain visible but are excluded from line 19.
+Crypto disposals through the first anniversary count toward Anlage SO. Later FIFO
+lots' exempt results appear separately under `Krypto-GuV steuerfrei`.
+
 The CSV file contains floating point numbers in English(US) notation where a decimal
 point (".") and no decimal comma (",") is used as decimal separator for floating point
 numbers like in "-0.2155".

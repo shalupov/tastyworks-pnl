@@ -362,7 +362,8 @@ def prev_year(date: str):
 # 'fifos' is a dictionary with 'asset' names. It contains a FIFO
 # 'deque()' with a list of 'price' (as float), 'price_usd' (as float),
 # 'quantity' (as integer), 'date' of purchase and 'tax_free'.
-def fifo_add(fifos, quantity, price, price_usd, asset, date=None, tax_free=False, debug=False):
+def fifo_add(fifos, quantity, price, price_usd, asset, date=None, tax_free=False, debug=False,
+             interest_bearing=False):
     prevyear = prev_year(date)
     (pnl, pnl_notax) = (.0, .0)
     if quantity == 0:
@@ -381,14 +382,14 @@ def fifo_add(fifos, quantity, price, price_usd, asset, date=None, tax_free=False
         # already long, or sell more if we are already short.)
         if sign(fifo[0][2]) == sign(quantity):
             break
+        taxable = date is None or (quantity < 0 and (
+            interest_bearing or (fifo[0][3] >= prevyear and not fifo[0][4] and not tax_free)))
         # Here we start removing entries from the FIFO.
         # Check if the FIFO queue has enough entries for
         # us to finish:
         if abs(fifo[0][2]) >= abs(quantity):
             p = quantity * (price - fifo[0][0])
-            if date is None or \
-                (fifo[0][3] >= prevyear and quantity < 0 and
-                not fifo[0][4] and not tax_free):
+            if taxable:
                 pnl -= p
             else:
                 pnl_notax -= p
@@ -402,9 +403,7 @@ def fifo_add(fifos, quantity, price, price_usd, asset, date=None, tax_free=False
         # the loop for further entries (or add the
         # remaining entries into the FIFO).
         p = fifo[0][2] * (price - fifo[0][0])
-        if date is None or \
-            (fifo[0][3] >= prevyear and quantity < 0 and
-            not fifo[0][4] and not tax_free):
+        if taxable:
             pnl += p
         else:
             pnl_notax += p
@@ -518,7 +517,7 @@ def show_plt(df: pandas.DataFrame) -> None:
 
 # Take all transactions and create summaries for different
 # trading classes.
-def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
+def get_summary(new_wk, orig_wk, tax_output, min_year, max_year, usd_interest_bearing=False):
     # generate new (empty) pandas dataframe:
     if tax_output:
         min_year = max_year = int(tax_output)
@@ -750,7 +749,7 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
             stats.loc['Zinseinnahmen', year] + stats.loc['Zinsausgaben', year]
         stats.loc['Anlage SO', year] = \
             stats.loc['Krypto-Gewinne', year] + stats.loc['Krypto-Verluste', year]
-        if year < 2024:
+        if not usd_interest_bearing:
             stats.loc['Anlage SO', year] += stats.loc['Währungsgewinne USD', year]
         anlage_so = stats.loc['Anlage SO', year]
         if year > min_year:
@@ -781,7 +780,7 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
             z21 + \
             stats.loc['bezahlte Dividenden', year] + \
             stats.loc['Dividenden', year] + \
-            stats.loc['Zinsen Gesamt', year] + \
+            stats.loc['Zinseinnahmen', year] + \
             stats.loc['zusätzliche Ordergebühren', year]
         terminverlust = .0
         if 2021 <= year < 2024:
@@ -795,8 +794,8 @@ def get_summary(new_wk, orig_wk, tax_output, min_year, max_year):
                 terminverlust = -20000.0
         else:
             stats.loc['Z19 Ausländische Kapitalerträge', year] += z24
-        if year >= 2024:
-            stats.loc['Z19 Ausländische Kapitalerträge', year] += stats.loc['Währungsgewinne USD Gesamt', year]
+        if usd_interest_bearing:
+            stats.loc['Z19 Ausländische Kapitalerträge', year] += stats.loc['Währungsgewinne USD', year]
         stats.loc['KAP+KAP-INV', year] = \
             stats.loc['Z19 Ausländische Kapitalerträge', year] + \
             stats.loc['Anlage KAP-INV', year] + \
@@ -941,7 +940,8 @@ def append_open_positions2(out, tax_output, fifos):
                 out.append([date, quantity, fifo, '', f'{price:.2f}', 'Euro', f'{price_usd:.2f}', 'USD', '', '', '', '', ''] + end)
     return out
 
-def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, verbose, debug):
+def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, verbose, debug,
+          usd_interest_bearing=False):
     if len(all_wk) == 1:
         wk = all_wk[0]
     else:
@@ -1012,20 +1012,14 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
             not isnan(expire) and buysell == 'Sell' and openclose == 'Open':
             tax_free = True
         # USD as a big integer number:
-        if False:
-            # Do not distinguish between price/amount and fees (which are alway tax free)
-            # for currency gains:
-            (usd_gains, usd_gains_notax) = fifo_add(fifos, int((amount - fees) * 10000),
-                1 / conv_usd, 1, 'account-usd', date, tax_free)
-            (usd_gains, usd_gains_notax) = (usd_gains / 10000.0, usd_gains_notax / 10000.0)
-        else:
-            (usd_gains, usd_gains_notax) = fifo_add(fifos, int(amount * 10000),
-                1 / conv_usd, 1, 'account-usd', date, tax_free)
-            (usd_gains, usd_gains_notax) = (usd_gains / 10000.0, usd_gains_notax / 10000.0)
-            (usd_gains1, usd_gains_notax1) = fifo_add(fifos, int((- fees) * 10000),
-                1 / conv_usd, 1, 'account-usd', date, True)
-            (usd_gains1, usd_gains_notax1) = (usd_gains1 / 10000.0, usd_gains_notax1 / 10000.0)
-            (usd_gains, usd_gains_notax) = (usd_gains + usd_gains1, usd_gains_notax + usd_gains_notax1)
+        usd_gains, usd_gains_notax = fifo_add(
+            fifos, round(amount * 10000), 1 / conv_usd, 1, 'account-usd', date, tax_free,
+            interest_bearing=usd_interest_bearing)
+        fee_gains, fee_gains_notax = fifo_add(
+            fifos, round(-fees * 10000), 1 / conv_usd, 1, 'account-usd', date, True,
+            interest_bearing=usd_interest_bearing)
+        usd_gains = (usd_gains + fee_gains) / 10000.0
+        usd_gains_notax = (usd_gains_notax + fee_gains_notax) / 10000.0
 
         asset = ''
         asset_type = None
@@ -1257,7 +1251,7 @@ def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, ve
             'Steuerneutral', 'USD-Gewinne', 'USD-Gewinne steuerneutral', 'USD-Gewinne Gesamt',
             'Beschreibung', 'USD Cash Total', 'Net-Total', 'Krypto-GuV steuerfrei'))
         orig_wk = new_wk
-    stats = get_summary(new_wk, orig_wk, tax_output, min_year, max_year)
+    stats = get_summary(new_wk, orig_wk, tax_output, min_year, max_year, usd_interest_bearing)
     if tax_output:
         stats.drop('total', axis=1, inplace=True)
     print(stats.to_string())
@@ -1419,7 +1413,7 @@ def read_csv_tasty(csv_file: str) -> pandas.DataFrame:
 def usage() -> None:
     print('tw-pnl.py [--download-eurusd][--assume-individual-stock][--tax-output=2023][--usd]' +
         '[--summary=summary.csv][--output-csv=test.csv][--output-excel=test.xlsx][--help]' +
-        '[--verbose][--debug][--show] *.csv')
+        '[--usd-interest-bearing][--verbose][--debug][--show] *.csv')
 
 def main(argv) -> None:
     import getopt
@@ -1432,13 +1426,14 @@ def main(argv) -> None:
     output_csv = None
     output_excel = None
     tax_output = None
+    usd_interest_bearing = False
     #tax_output = '2023'
     show = False
     try:
         opts, args = getopt.getopt(argv, 'dhuv', ['assume-individual-stock',
             'download-eurusd',
             'help', 'summary=', 'output-csv=', 'output-excel=',
-            'show', 'tax-output=', 'usd', 'verbose', 'debug'])
+            'show', 'tax-output=', 'usd', 'usd-interest-bearing', 'verbose', 'debug'])
     except getopt.GetoptError:
         usage()
         sys.exit(2)
@@ -1459,6 +1454,8 @@ def main(argv) -> None:
             output_csv = arg
         elif opt == '--output-excel':
             output_excel = arg
+        elif opt == '--usd-interest-bearing':
+            usd_interest_bearing = True
         elif opt in ('-u', '--usd'):
             global convert_currency
             convert_currency = False
@@ -1480,7 +1477,8 @@ def main(argv) -> None:
     all_wk = []
     for csv_file in args:
         all_wk.append(read_csv_tasty(csv_file))
-    check(all_wk, output_summary, output_csv, output_excel, tax_output, show, verbose, debug)
+    check(all_wk, output_summary, output_csv, output_excel, tax_output, show, verbose, debug,
+          usd_interest_bearing)
 
 if __name__ == '__main__':
     main(sys.argv[1:])
