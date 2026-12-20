@@ -940,11 +940,12 @@ def append_open_positions2(out, tax_output, fifos):
                 out.append([date, quantity, fifo, '', f'{price:.2f}', 'Euro', f'{price_usd:.2f}', 'USD', '', '', '', '', ''] + end)
     return out
 
-def tax_history(wk, year):
-    history = wk.loc[wk['Date/Time'].dt.year <= year].reset_index(drop=True)
-    changes = history.loc[(history['Transaction Code'] == 'Receive Deliver') &
-                          (history['Transaction Subcode'] == 'Symbol Change') &
-                          (history['Date/Time'].dt.year < year)]
+def merge_symbol_changes(wk):
+    """Fold each symbol change into the history: earlier rows of the old symbol
+    get the new symbol and the tax-neutral change pair is dropped."""
+    wk = wk.reset_index(drop=True)
+    changes = wk.loc[(wk['Transaction Code'] == 'Receive Deliver') &
+                     (wk['Transaction Subcode'] == 'Symbol Change')]
     for timestamp, pair in changes.groupby('Date/Time', sort=False):
         if (len(pair) != 2 or pair['Open/Close'].tolist() != ['Open', 'Close'] or
                 set(pair['Buy/Sell']) != {'Buy', 'Sell'} or
@@ -954,15 +955,16 @@ def tax_history(wk, year):
                  .nunique(dropna=False) != 1).any()):
             raise ValueError(f'Unsupported symbol change at {timestamp}')
         opened, closed = pair.index
-        earlier = (history.index > closed) & (history['Symbol'] == pair.at[closed, 'Symbol'])
-        history.loc[earlier, 'Symbol'] = history.at[opened, 'Symbol']
-    return history.drop(changes.index).reset_index(drop=True)
+        earlier = (wk.index > closed) & (wk['Symbol'] == wk.at[closed, 'Symbol'])
+        wk.loc[earlier, 'Symbol'] = wk.at[opened, 'Symbol']
+    return wk.drop(changes.index).reset_index(drop=True)
 
 
 def check(all_wk, output_summary, output_csv, output_excel, tax_output, show, verbose, debug,
           usd_interest_bearing=False):
     if tax_output:
-        all_wk = [tax_history(wk, int(tax_output)) for wk in all_wk]
+        all_wk = [wk.loc[wk['Date/Time'].dt.year <= int(tax_output)] for wk in all_wk]
+    all_wk = [merge_symbol_changes(wk) for wk in all_wk]
     if len(all_wk) == 1:
         wk = all_wk[0]
     else:

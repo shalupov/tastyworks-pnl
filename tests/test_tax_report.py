@@ -10,15 +10,15 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def tax_summary(fixture, *options):
+def tax_summary(fixture, *options, year=2025):
     calculator = runpy.run_path(str(ROOT / 'tw-pnl.py'))
     with TemporaryDirectory() as directory:
         summary = Path(directory) / 'summary.csv'
         source = ROOT / 'tests' / 'data' / fixture
         with redirect_stdout(io.StringIO()):
-            calculator['main'](['--tax-output=2025', f'--summary={summary}', *options, str(source)])
+            calculator['main']([f'--tax-output={year}', f'--summary={summary}', *options, str(source)])
         with summary.open(encoding='utf8', newline='') as stream:
-            return {row['']: float(row['2025']) for row in csv.DictReader(stream)}
+            return {row['']: float(row[str(year)]) for row in csv.DictReader(stream)}
 
 
 class TaxReportTests(unittest.TestCase):
@@ -63,3 +63,37 @@ class TaxReportTests(unittest.TestCase):
     def test_symbol_change_with_mismatched_legs_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Unsupported symbol change'):
             tax_summary('symbol_change_mismatch.csv', '--assume-individual-stock')
+
+    def test_symbol_change_in_report_year(self):
+        stats = tax_summary('symbol_change.csv', '--assume-individual-stock', year=2024)
+        self.assertEqual(stats['Aktiengewinne (Z20)'], 0)
+        self.assertEqual(stats['Einzahlungen'], round(1000 / 1.0956, 2))
+
+    def test_short_option_carried_across_symbol_change(self):
+        premium = round(797.72 / 1.0956, 2)
+        stats = tax_summary('symbol_change_short_option.csv', year=2024)
+        self.assertEqual(stats['Stillhalter-Gewinne'], premium)
+        self.assertEqual(stats['Stillhalter-Gewinne (FIFO)'], 0)
+
+        stats = tax_summary('symbol_change_short_option.csv')
+        self.assertEqual(stats['Stillhalter-Verluste'], round(-200.28 / 1.0299, 2))
+        self.assertEqual(stats['Stillhalter-Gewinne Calls (FIFO)'],
+                         round(797.72 / 1.0956 - 200.28 / 1.0299, 2))
+        self.assertEqual(stats['Stillhalter-Verluste (FIFO)'], 0)
+
+    def test_options_assignment_and_dividends(self):
+        stats = tax_summary('options_and_dividends.csv', '--assume-individual-stock')
+        self.assertAlmostEqual(stats['Stillhalter-Gewinne'],
+                               round(198.86 / 1.0465, 2) + round(98.86 / 1.0557, 2) +
+                               round(148.86 / 1.0788, 2), places=2)
+        self.assertEqual(stats['Stillhalter-Verluste'], round(-50.14 / 1.0694, 2))
+        # Bought back put and expired call close their FIFO lots; the assigned put is
+        # removed with a zero-amount row, which the calculator skips, so its lot stays open.
+        self.assertEqual(stats['Stillhalter-Gewinne Puts (FIFO)'],
+                         round(198.86 / 1.0465 - 50.14 / 1.0694, 2))
+        self.assertEqual(stats['Stillhalter-Gewinne Calls (FIFO)'], round(98.86 / 1.0557, 2))
+        self.assertEqual(stats['Long-Optionen-Gewinne'],
+                         round(399.86 / 1.1360 - 301.14 / 1.1325, 2))
+        self.assertEqual(stats['Aktiengewinne (Z20)'], round(9499.90 / 1.1343 - 9005 / 1.1057, 2))
+        self.assertEqual(stats['Dividenden'], round(10 / 1.1419, 2))
+        self.assertEqual(stats['Quellensteuer (Z41)'], round(-1.50 / 1.1419, 2))
