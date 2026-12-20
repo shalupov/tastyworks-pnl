@@ -1,6 +1,8 @@
 # Ingore Virtual Environment
 .venv/
 venv/
+.idea/
+.run/
 tax-reports
 tax-reports.old
 # Ignore other files
