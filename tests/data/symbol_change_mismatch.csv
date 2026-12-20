@@ -1,0 +1,6 @@
+Date,Type,Sub Type,Action,Symbol,Instrument Type,Description,Value,Quantity,Average Price,Commissions,Fees,Multiplier,Root Symbol,Underlying Symbol,Expiration Date,Strike Price,Call or Put,Order #,Total,Currency
+2025-01-03T15:00:00+0000,Trade,Sell to Close,SELL_TO_CLOSE,XYZ,Equity,Sold 10 XYZ @ 120.00,1200.00,10,120.00,0.00,0.00,1,,XYZ,,,,,1200.00,USD
+2024-06-03T12:00:00+0000,Receive Deliver,Symbol Change,BUY_TO_OPEN,XYZ,Equity,Symbol change: Open 10.0 XYZ,0.00,10,,--,0.00,1,,XYZ,,,,,0.00,USD
+2024-06-03T12:00:00+0000,Receive Deliver,Symbol Change,SELL_TO_CLOSE,ABC,Equity,Symbol change: Close 5.0 ABC,0.00,5,,--,0.00,1,,ABC,,,,,0.00,USD
+2024-01-02T15:00:00+0000,Trade,Buy to Open,BUY_TO_OPEN,ABC,Equity,Bought 10 ABC @ 100.00,-1000.00,10,-100.00,0.00,0.00,1,,ABC,,,,,-1000.00,USD
+2024-01-02T14:00:00+0000,Money Movement,Deposit,,,,Wire Funds Received,1000.00,0,,--,0.00,,,,,,,,1000.00,USD

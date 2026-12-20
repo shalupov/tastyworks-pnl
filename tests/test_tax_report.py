@@ -53,3 +53,13 @@ class TaxReportTests(unittest.TestCase):
                 self.assertEqual(stats['Anlage SO'], 0 if options else cash_fx)
                 self.assertAlmostEqual(stats['Z19 Ausländische Kapitalerträge'],
                                        credit + (cash_fx if options else 0))
+
+    def test_prior_year_symbol_change_carries_lot_to_new_symbol(self):
+        stats = tax_summary('symbol_change.csv', '--assume-individual-stock')
+        gain = round(1200 / 1.0299 - 1000 / 1.0956, 2)
+        self.assertEqual(stats['Aktiengewinne (Z20)'], gain)
+        self.assertEqual(stats['Aktienverluste (Z23)'], 0)
+
+    def test_symbol_change_with_mismatched_legs_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'Unsupported symbol change'):
+            tax_summary('symbol_change_mismatch.csv', '--assume-individual-stock')
